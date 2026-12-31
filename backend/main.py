@@ -72,3 +72,8 @@ def chat(request: ChatRequest):
 @app.get("/requests")
 def list_requests(limit: int = Query(default=20, ge=1, le=100)):
     return database.recent_requests(limit)
+
+
+@app.get("/stats")
+def get_statistics(days: int = Query(default=14, ge=1, le=90)):
+    return database.statistics(days)

@@ -50,3 +50,34 @@ def recent_requests(limit):
         return connection.execute(
             "SELECT * FROM requests ORDER BY created_at DESC LIMIT %s", (limit,)
         ).fetchall()
+
+
+SUMMARY = """
+SELECT
+    COUNT(*) AS requests,
+    COALESCE(ROUND(AVG(latency_ms) FILTER (WHERE success)), 0)::int AS avg_latency_ms,
+    COALESCE(percentile_cont(0.95) WITHIN GROUP (ORDER BY latency_ms) FILTER (WHERE success), 0) AS p95_latency_ms,
+    COALESCE(SUM(cost_usd), 0)::float AS cost_usd,
+    COALESCE(100.0 * COUNT(*) FILTER (WHERE NOT success) / NULLIF(COUNT(*), 0), 0)::float AS failure_rate
+FROM requests
+WHERE created_at >= CURRENT_DATE - %(days)s + 1
+"""
+
+DAILY = """
+SELECT
+    to_char(day, 'YYYY-MM-DD') AS day,
+    COUNT(r.id) FILTER (WHERE r.success) AS succeeded,
+    COUNT(r.id) FILTER (WHERE NOT r.success) AS failed,
+    COALESCE(SUM(r.cost_usd), 0)::float AS cost_usd
+FROM generate_series(CURRENT_DATE - %(days)s + 1, CURRENT_DATE, INTERVAL '1 day') AS day
+LEFT JOIN requests r ON r.created_at >= day AND r.created_at < day + INTERVAL '1 day'
+GROUP BY day
+ORDER BY day
+"""
+
+
+def statistics(days):
+    with connect() as connection:
+        summary = connection.execute(SUMMARY, {"days": days}).fetchone()
+        daily = connection.execute(DAILY, {"days": days}).fetchall()
+    return {"summary": summary, "daily": daily}
